@@ -17,9 +17,9 @@ export function savedSize(p: Pick<Photo, 'width' | 'height'>, e: Edit, longest: 
 }
 
 /** Renders from the original, in pieces when it is larger than one texture can be. */
-export async function renderPixels(p: Photo, e: Edit, longest: number | null, limit = 4096): Promise<HTMLCanvasElement> {
+export async function renderPixels(p: Photo, e: Edit, longest: number | null, limit = 4096, signal?: AbortSignal): Promise<HTMLCanvasElement> {
   const [w, h] = savedSize(p, e, longest), [out, ctx] = makeCanvas(w, h, p.wide), settings = resolve(e);
-  const k = w / cropSize(e.geo, p.width, p.height)[0], source = k < 1 ? scaled(p, Math.max(p.width, p.height) * k) : p.bitmap, sw = source.width, sh = source.height;
+  const k = w / cropSize(e.geo, p.width, p.height)[0], sw = Math.max(1, Math.round(p.width * k)), sh = Math.max(1, Math.round(p.height * k)), fx = p.width / sw, fy = p.height / sh;
   const engine = new Engine(document.createElement('canvas'));
   try {
     engine.setImage(scaled(p, 2048), p.wide);
@@ -30,10 +30,14 @@ export async function renderPixels(p: Photo, e: Edit, longest: number | null, li
       const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
       const bx = Math.max(0, Math.floor(Math.min(...xs)) - PAD), by = Math.max(0, Math.floor(Math.min(...ys)) - PAD);
       const bw = Math.min(sw, Math.ceil(Math.max(...xs)) + PAD) - bx, bh = Math.min(sh, Math.ceil(Math.max(...ys)) + PAD) - by;
-      const [piece, px] = makeCanvas(bw, bh, p.wide); px.drawImage(source, bx, by, bw, bh, 0, 0, bw, bh);
-      engine.setPart(piece, { x: bx / sw, y: by / sh, w: bw / sw, h: bh / sh }, sw, sh);
-      ctx.putImageData(engine.pixels(settings, e.geo, tw, th, { tile, size: [w, h] }), x, y);
+      const [piece, px] = makeCanvas(bw, bh, p.wide); px.drawImage(p.bitmap, bx * fx, by * fy, bw * fx, bh * fy, 0, 0, bw, bh); // shrunk piece by piece: the whole photo may be too big for one canvas
+      engine.setPart(piece, { x: bx / sw, y: by / sh, w: bw / sw, h: bh / sh }, sw, sh, k);
+      const pixels = engine.pixels(settings, e.geo, tw, th, { tile, size: [w, h] });
+      if (!engine.healthy()) throw new Error('The graphics chip stopped');
+      ctx.putImageData(pixels, x, y);
+      if (!ctx.getImageData(x, y, 1, 1).data[3]) throw new Error('No memory for a picture this large');
       await new Promise((r) => setTimeout(r)); // let the screen breathe between pieces
+      signal?.throwIfAborted();
     }
   } finally { engine.dispose(); }
   return out;
@@ -41,14 +45,15 @@ export async function renderPixels(p: Photo, e: Edit, longest: number | null, li
 
 const toJpeg = (c: HTMLCanvasElement) => new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.93));
 
-export async function renderFull(p: Photo, e: Edit, longest: number | null): Promise<Saved> {
+export async function renderFull(p: Photo, e: Edit, longest: number | null, signal?: AbortSignal): Promise<Saved> {
   const attempt = async (size: number | null) => {
-    try { const c = await renderPixels(p, e, size), blob = await toJpeg(c); return blob && { blob, width: c.width, height: c.height }; }
-    catch (err) { console.warn(err); return null; }
+    try { const c = await renderPixels(p, e, size, undefined, signal), blob = await toJpeg(c); return blob && { blob, width: c.width, height: c.height }; }
+    catch (err) { signal?.throwIfAborted(); console.warn(err); return null; }
   };
   let done = await attempt(longest), reduced = false;
   const [w, h] = savedSize(p, e, longest);
   if (!done && w * h > SAFE_AREA) { reduced = true; done = await attempt(Math.floor(Math.max(w, h) * Math.sqrt(SAFE_AREA / (w * h)))); }
+  signal?.throwIfAborted();
   if (!done) throw new Error('The photo could not be saved');
   const blob = p.takenAt ? new Blob([withDate(new Uint8Array(await done.blob.arrayBuffer()), p.takenAt)], { type: 'image/jpeg' }) : done.blob;
   return { ...done, blob, reduced };

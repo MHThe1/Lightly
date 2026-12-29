@@ -22,7 +22,7 @@ export class Engine {
   private adjust!: Program; private blur!: Program;
   private photo!: WebGLTexture; private soft!: WebGLTexture; private curve!: WebGLTexture;
   private target!: { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number };
-  private region: Rect = FULL; private last?: { src: Source; wide: boolean }; private wide = false;
+  private region: Rect = FULL; private last?: { src: Source; wide: boolean; scale: number }; private scale = 1; private wide = false;
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false }) as WebGL2RenderingContext | null;
@@ -32,7 +32,7 @@ export class Engine {
     canvas.addEventListener('webglcontextrestored', this.restored);
   }
   private lost = (e: Event) => e.preventDefault();
-  private restored = () => { this.setup(); if (this.last) this.setImage(this.last.src, this.last.wide); this.onRestore(); };
+  private restored = () => { this.setup(); if (this.last) this.setImage(this.last.src, this.last.wide, this.last.scale); this.onRestore(); };
 
   get maxTexture(): number { return this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE); }
   get colorSpace(): PredefinedColorSpace { return this.wide ? 'display-p3' : 'srgb'; }
@@ -74,12 +74,13 @@ export class Engine {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   }
 
-  setImage(src: Source, wide = false) {
-    this.last = { src, wide }; this.w = src.width; this.h = src.height; this.region = FULL;
+  /** `scale` is the size of `src` compared with the original, so that detail settings mean the same at any size. */
+  setImage(src: Source, wide = false, scale = 1) {
+    this.last = { src, wide, scale }; this.scale = scale; this.w = src.width; this.h = src.height; this.region = FULL;
     this.useColorSpace(wide); this.upload(src); this.makeBlur();
   }
   /** Swaps in one part of a bigger photo at full detail. The wide blur of the whole photo stays. */
-  setPart(src: Source, region: Rect, fullW: number, fullH: number) { this.upload(src); this.region = region; this.w = fullW; this.h = fullH; }
+  setPart(src: Source, region: Rect, fullW: number, fullH: number, scale = 1) { this.scale = scale; this.upload(src); this.region = region; this.w = fullW; this.h = fullH; }
 
   private makeBlur() {
     const gl = this.gl, k = 256 / Math.max(this.w, this.h), w = Math.max(1, Math.round(this.w * k)), h = Math.max(1, Math.round(this.h * k));
@@ -132,6 +133,7 @@ export class Engine {
     const rect = (n: string, r: Rect) => gl.uniform4f(at(n), r.x, r.y, r.w, r.h);
     rect('region', this.region); rect('tile', tile); rect('frame', whole ? fitRect(g, this.w, this.h) : FULL);
     gl.uniform2f(at('size'), size[0], size[1]);
+    gl.uniform1f(at('detail'), this.scale);
     gl.uniform3f(at('backdrop'), BACKDROP[0], BACKDROP[1], BACKDROP[2]);
     gl.uniform1fv(at('u'), SCALARS.map((k) => (AS_IS.has(k) ? s[k] : s[k] / 100)));
     gl.uniform4fv(at('mixer'), MIXER.flatMap((_, i) => [s.hue[i], s.sat[i], s.lum[i], s.gray[i]].map((x) => x / 100)));
@@ -145,6 +147,9 @@ export class Engine {
     const [cw, ch] = cropSize(g, this.w, this.h), k = Math.min(1, longest / Math.max(cw, ch));
     return this.pixels(s, g, Math.max(1, Math.round(cw * k)), Math.max(1, Math.round(ch * k)));
   }
+
+  /** False once the graphics chip has reset or run out of memory, when anything read back would be black. */
+  healthy(): boolean { return !this.gl.isContextLost() && this.gl.getError() === this.gl.NO_ERROR; }
 
   dispose() {
     this.canvas.removeEventListener('webglcontextlost', this.lost); this.canvas.removeEventListener('webglcontextrestored', this.restored);

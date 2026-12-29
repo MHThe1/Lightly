@@ -24,6 +24,7 @@ uniform vec4 tile;              // the part of the output being drawn
 uniform vec4 frame;             // where the crop sits in the output
 uniform vec2 size;              // size of the finished picture in pixels
 uniform vec3 backdrop;
+uniform float detail;           // pixels in T for each pixel of the original
 uniform float u[${SCALARS.length}];
 uniform vec4 mixer[8];          // hue, saturation, luminance, black and white
 uniform vec4 gS, gM, gH, gG;    // wheels: tint and brightness
@@ -47,7 +48,7 @@ void main(){
   vec2 off=abs(full-.5)-.5; if(max(off.x,off.y)>.0008){ o=vec4(backdrop,1.); return; }
   vec2 uv=(full-region.xy)/region.zw;
   vec3 c=texture(T,uv).rgb;
-  vec2 px=1./vec2(textureSize(T,0));
+  vec2 px=detail/vec2(textureSize(T,0));
 
   // detail
   if(sharpen_>0.||denoise_>0.||colorDenoise_>0.||texture_!=0.){

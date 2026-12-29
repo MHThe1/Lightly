@@ -80,3 +80,42 @@ test('the capture date survives', async ({ page }) => {
   });
   expect(dates).toEqual(['2024:06:01 18:30:00', '2024:06:01 18:30:00']);
 });
+test('an iPhone photo keeps its capture date', async ({ page }) => {
+  const b64 = readFileSync('tests/fixtures/lake.heic').toString('base64');
+  const date = await page.evaluate(async (d) => (await window.p.openPhoto(new File([Uint8Array.from(atob(d), (c) => c.charCodeAt(0))], 'IMG_2.HEIC'))).takenAt, b64);
+  expect(date).toBe('2024:06:01 18:30:00');
+});
+test('a graphics reset during a save is an error, not a black photo', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { openPhoto, renderFull, sample, fresh } = window.p, photo = await openPhoto(sample), read = WebGL2RenderingContext.prototype.readPixels;
+    WebGL2RenderingContext.prototype.readPixels = function (...a: any) { this.getExtension('WEBGL_lose_context')!.loseContext(); return (read as any).apply(this, a); };
+    return renderFull(photo, fresh(), null).then(() => 'saved', (e: Error) => e.message);
+  });
+  expect(result).toBe('The photo could not be saved');
+});
+test('a cropped, shrunk save never needs a canvas the size of the whole photo', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const { jpeg, openPhoto, renderPixels, fresh, setScalar } = window.p, flower = await createImageBitmap(window.p.sample);
+    const photo = await openPhoto(new File([await jpeg(3600, 2400, (x: any) => x.drawImage(flower, 0, 0, 3600, 2400))], 'big.jpg'));
+    const e = setScalar(fresh(), 'sharpen', 60); e.geo = { ...e.geo, rect: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 } };
+    // imitates a phone that silently ignores drawing on canvases over 4.5 megapixels
+    const proto = CanvasRenderingContext2D.prototype, draw = proto.drawImage; proto.drawImage = function (...a: any) { if (this.canvas.width * this.canvas.height <= 4.5e6) (draw as any).apply(this, a); };
+    const data = async (limit?: number) => { const c = await renderPixels(photo, e, 1080, limit); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data; };
+    const a = await data(), b = await data(400); let sum = 0, over = 0; for (let i = 0; i < a.length; i++) { sum += i % 4 < 3 ? a[i] : 0; if (Math.abs(a[i] - b[i]) > 3) over++; }
+    return { mean: sum / a.length, seams: over / a.length };
+  });
+  expect(r.mean).toBeGreaterThan(20); expect(r.seams).toBeLessThan(0.001);
+});
+test('sharpening is as strong in a small save as it looked on screen', async ({ page }) => {
+  const [screen, file] = await page.evaluate(async () => {
+    const { jpeg, openPhoto, renderPixels, scaled, fresh, setScalar, resolve } = window.p, { Engine } = await import(/* @vite-ignore */ '/src/engine/engine.ts' as string);
+    const photo = await openPhoto(new File([await jpeg(3600, 2400, (x: any) => { let n = 7; for (let i = 0; i < 40000; i++) { n = (n * 16807) % 2147483647; x.fillStyle = `hsl(0 0% ${n % 100}%)`; x.fillRect(n % 3600, (n >> 8) % 2400, 9, 9); } })], 'dots.jpg'));
+    const sharp = setScalar(fresh(), 'sharpen', 60), plain = fresh();
+    const detail = (d: Uint8ClampedArray, w: number) => { let t = 0; for (let i = 4; i < d.length; i += 4) if ((i / 4) % w) t += Math.abs(d[i] - d[i - 4]); return t; };
+    const engine = new Engine(document.createElement('canvas')); engine.setImage(scaled(photo, 4096), false);
+    const onScreen = (e: any) => { const p = engine.picture(resolve(e), e.geo, 1080); return detail(p.data, p.width); };
+    const saved = async (e: any) => { const c = await renderPixels(photo, e, 1080); return detail(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width); };
+    return [onScreen(sharp) / onScreen(plain), (await saved(sharp)) / (await saved(plain))];
+  });
+  expect(Math.abs(file - screen)).toBeLessThan(0.08);
+});

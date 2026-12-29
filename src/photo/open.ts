@@ -1,4 +1,4 @@
-import { readDate } from './exif';
+import { readDate, readHeicDate } from './exif';
 
 export interface Photo {
   name: string; fingerprint: string; bitmap: ImageBitmap; width: number; height: number;
@@ -32,7 +32,7 @@ async function decode(file: Blob, head: Uint8Array): Promise<ImageBitmap> {
 
 export async function openPhoto(file: File): Promise<Photo> {
   const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
-  const bitmap = await decode(file, head), takenAt = readDate(head);
+  const bitmap = await decode(file, head), takenAt = isHeic(head) ? readHeicDate(new Uint8Array(await file.arrayBuffer())) : readDate(head);
   return {
     name: file.name.replace(/\.\w+$/, '') || 'Photo', fingerprint: await fingerprint(file), bitmap, width: bitmap.width, height: bitmap.height,
     wide: isWide(head), ...(takenAt && { takenAt }),
