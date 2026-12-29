@@ -58,6 +58,22 @@ test('a file that is not a photo gives a clear message', async ({ page }) => {
 
 test.describe('on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+  test('every control in the panel fits and is big enough for a thumb', async ({ page }) => {
+    await openPhoto(page); await tab(page, 'Adjust');
+    for (const name of ['Curve', 'Mixer', 'Grading']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      const [room, needs] = await page.locator('.part').evaluate((e) => [e.clientHeight, e.scrollHeight]); expect(needs, name).toBeLessThanOrEqual(room);
+      for (const b of await page.locator('.part .swatches button').all()) { const r = (await b.boundingBox())!; expect(Math.min(r.height, r.width + 3), name).toBeGreaterThanOrEqual(44); }
+    }
+  });
+  test('a save that outlasts the tap asks for a second one', async ({ page }) => {
+    await page.addInitScript(() => {
+      let n = 0; Object.defineProperty(navigator, 'userActivation', { value: { get isActive() { return n > 0; } } });
+      navigator.canShare = () => true; navigator.share = async () => { if (!n++) throw new DOMException('', 'NotAllowedError'); };
+    });
+    await openPhoto(page); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('button', { name: 'Save photo' }).click();
+    await page.getByRole('button', { name: 'Share photo' }).click(); await expect(page.getByRole('status')).toHaveText('Saved');
+  });
   test('nothing scrolls sideways and the dial works by keyboard', async ({ page }) => {
     await openPhoto(page);
     for (const name of ['Presets', 'Adjust', 'Crop']) { await tab(page, name); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390); }
