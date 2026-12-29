@@ -11,8 +11,9 @@ import { applyPreset, fresh, History, isUntouched, resolve, setScalar, type Edit
 import { DEFAULTS, same, type ScalarKey, type Settings } from '../model/settings';
 import { openPhoto as decode, scaled, type Photo } from '../photo/open';
 import { recents, type Recent } from '../photo/recents';
+import { onOtherTab } from '../photo/storage';
 import { COLLECTIONS, type Collection } from '../presets';
-import { keepFavorites, keepMine, loadFavorites, loadMine, merge } from '../presets/mine';
+import { changeFavorites, changeMine, loadFavorites, loadMine, merge, putBack } from '../presets/mine';
 
 export type Tab = 'presets' | 'adjust' | 'crop';
 export type Sheet = { kind: 'save' } | { kind: 'name'; title: string; value: string; action: string; done: (name: string) => void } | { kind: 'imported'; result: ImportResult } | null;
@@ -26,7 +27,7 @@ interface State {
   comparing: boolean;
   collection: string; mine: Preset[]; favorites: string[]; recents: Recent[];
   clipboard: Pick<Edit, 'presetId' | 'base' | 'strength' | 'own'> | null;
-  toast: { text: string; id: number } | null; sheet: Sheet;
+  toast: { text: string; id: number; undo?: () => void } | null; sheet: Sheet;
   menu: { items: MenuItem[]; x: number; y: number } | null;
   busy: boolean; unsupported: boolean;
 }
@@ -55,7 +56,7 @@ export function getEngine(): Engine | null {
 export const shownSettings = (s: State = state): Settings => (s.comparing ? DEFAULTS : resolve(s.preview ? applyPreset(s.edit, s.preview) : s.edit));
 
 let toastId = 0, toastTimer: ReturnType<typeof setTimeout>;
-export function toast(text: string) { clearTimeout(toastTimer); set({ toast: { text, id: ++toastId } }); toastTimer = setTimeout(() => set({ toast: null }), Math.max(1400, text.length * 60)); }
+export function toast(text: string, undo?: () => void) { clearTimeout(toastTimer); set({ toast: { text, id: ++toastId, undo } }); toastTimer = setTimeout(() => set({ toast: null }), undo ? 7000 : Math.max(1400, text.length * 60)); }
 
 // ---------- editing ----------
 let history = new History(state.edit);
@@ -85,32 +86,44 @@ export const resetAll = () => { apply(fresh()); toast('Original'); };
 // ---------- photos ----------
 /** Photos opened since the page loaded can be reopened without choosing the file again. */
 const session = new Map<string, File>();
-let dirty = false, timer: ReturnType<typeof setTimeout>;
+let timer: ReturnType<typeof setTimeout>, warned = false;
+/** The edit the newest preview shows. */
+let pictured: Edit | null = null;
 
-async function rememberNow() {
-  clearTimeout(timer);
-  const { photo, edit } = state, e = getEngine(); if (!dirty || !photo || !e) return;
-  dirty = false;
-  const pic = e.picture(resolve(edit), edit.geo, 640), c = document.createElement('canvas'); c.width = pic.width; c.height = pic.height;
-  c.getContext('2d', { colorSpace: pic.colorSpace })!.putImageData(pic, 0, 0);
-  const preview = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.82));
-  if (preview) set({ recents: await recents.put({ fingerprint: photo.fingerprint, name: photo.name, edit, preview, at: Date.now() }) });
+function record(r: Recent) {
+  const [list, dropped] = recents.place(state.recents, r); set({ recents: list });
+  void recents.put(r).then((kept) => { if (!kept && !warned) { warned = true; toast('This browser is not keeping your edits. Save the photo before you close it.'); } });
+  for (const d of dropped) void recents.remove(d.fingerprint);
 }
-function remember() { dirty = true; clearTimeout(timer); timer = setTimeout(rememberNow, 900); }
-addEventListener('visibilitychange', () => { if (document.hidden) void rememberNow(); });
+/** The edit is written at once, since the page can close at any moment. The preview is slower to make and follows. */
+function remember() {
+  const { photo, edit } = state; if (!photo) return;
+  record({ fingerprint: photo.fingerprint, name: photo.name, edit, preview: state.recents.find((r) => r.fingerprint === photo.fingerprint)?.preview, at: Date.now() });
+  clearTimeout(timer); timer = setTimeout(takePreview, 900);
+}
+async function takePreview() {
+  clearTimeout(timer);
+  const { photo, edit } = state, e = getEngine(); if (!photo || !e || pictured === edit) return;
+  const pic = e.picture(resolve(edit), edit.geo, 640); if (!e.healthy()) return;
+  pictured = edit;
+  const c = document.createElement('canvas'); c.width = pic.width; c.height = pic.height; c.getContext('2d', { colorSpace: pic.colorSpace })!.putImageData(pic, 0, 0);
+  const preview = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.82)), now = state.recents.find((r) => r.fingerprint === photo.fingerprint);
+  if (preview && now) record({ ...now, preview });
+}
+addEventListener('visibilitychange', () => { if (document.hidden) void takePreview(); });
 
 export async function openFile(file: File, expected?: Recent): Promise<void> {
   if (state.busy) return;
   set({ busy: true });
   try {
-    await rememberNow();
     const photo = await decode(file);
     if (expected && photo.fingerprint !== expected.fingerprint) { photo.bitmap.close(); toast(`That is a different photo. Choose “${expected.name}”.`); return; }
     const e = getEngine(); if (!e) return;
-    e.setImage(scaled(photo, Math.min(e.maxTexture, matchMedia('(pointer: coarse)').matches ? 3072 : 4096)), photo.wide);
+    if (pictured !== state.edit) void takePreview();
+    const small = scaled(photo, Math.min(e.maxTexture, matchMedia('(pointer: coarse)').matches ? 3072 : 4096)); e.setImage(small, photo.wide, small.width / photo.width);
     state.photo?.bitmap.close(); session.set(photo.fingerprint, file);
-    const edit = recents.find(photo.fingerprint) ?? fresh();
-    history = new History(edit); dirty = false;
+    const edit = state.recents.find((r) => r.fingerprint === photo.fingerprint)?.edit ?? fresh();
+    history = new History(edit);
     set({ photo, edit, view: 'editor', preview: null, comparing: false, ...sync() });
     remember();
   } catch (err) { toast((err as Error).name === 'CannotRead' ? (err as Error).message : 'This photo is too large for this device'); }
@@ -120,8 +133,12 @@ export function reopen(r: Recent, ask: () => void) {
   if (state.photo?.fingerprint === r.fingerprint) return set({ view: 'editor' });
   const file = session.get(r.fingerprint); if (file) void openFile(file); else ask();
 }
-export function showLibrary() { set({ view: 'library', preview: null }); void rememberNow(); }
-export const forget = async (r: Recent) => { if (state.photo?.fingerprint === r.fingerprint) { dirty = false; clearTimeout(timer); } set({ recents: await recents.remove(r.fingerprint) }); };
+export function showLibrary() { set({ view: 'library', preview: null }); void takePreview(); }
+export function forget(r: Recent) {
+  if (state.photo?.fingerprint === r.fingerprint) { clearTimeout(timer); state.photo.bitmap.close(); set({ photo: null, edit: fresh() }); }
+  set({ recents: state.recents.filter((x) => x.fingerprint !== r.fingerprint) }); void recents.remove(r.fingerprint);
+  toast('Edit removed', () => record(r));
+}
 
 // ---------- presets ----------
 /** Yours come after the built-in ones, one collection for each Lightroom group. */
@@ -132,24 +149,34 @@ export function collections(s: Pick<State, 'mine' | 'favorites'>): (Collection &
   const favorites = s.favorites.flatMap((id) => byId.get(id) ?? []);
   return favorites.length ? [{ name: 'Favorites', key: 'favorites', own: false, presets: favorites }, ...all] : all;
 }
-const setMine = (mine: Preset[]) => { set({ mine }); void keepMine(mine); };
-export function toggleFavorite(id: string) { const f = state.favorites, next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id]; set({ favorites: next }); void keepFavorites(next); }
+function editMine(fn: (list: Preset[]) => Preset[]) {
+  set({ mine: fn(state.mine) });
+  void changeMine(fn).then((kept) => { if (!kept) toast('Your presets could not be kept on this device. They are here until you close Lightly.'); });
+}
+export function toggleFavorite(id: string) {
+  const on = !state.favorites.includes(id), fn = (list: string[]) => [...list.filter((x) => x !== id), ...(on ? [id] : [])];
+  set({ favorites: fn(state.favorites) }); void changeFavorites(fn);
+}
 export function saveAsPreset() {
   const settings = Object.fromEntries(Object.entries(resolve(state.edit)).filter(([k, v]) => !same(v, DEFAULTS[k as keyof Settings]))) as Partial<Settings>;
   const n = state.mine.filter((p) => p.group === 'My presets').length + 1;
   set({ sheet: { kind: 'name', title: 'Save as preset', value: `My look ${n}`, action: 'Save preset', done: (name) => {
     const p: Preset = { id: uuidOf(crypto.randomUUID()), name, group: 'My presets', settings };
-    setMine([...state.mine, p]); set({ tab: 'presets', collection: 'mine:My presets' }); toast('Saved to My presets');
+    editMine((list) => merge(list, [p])); set({ tab: 'presets', collection: 'mine:My presets' }); toast('Saved to My presets');
   } } });
 }
-export const renamePreset = (p: Preset) => set({ sheet: { kind: 'name', title: 'Rename preset', value: p.name, action: 'Rename', done: (name) => setMine(state.mine.map((x) => (x.id === p.id ? { ...x, name } : x))) } });
-export const deletePresets = (list: Preset[]) => { const ids = new Set(list.map((p) => p.id)); setMine(state.mine.filter((p) => !ids.has(p.id))); };
+export const renamePreset = (p: Preset) => set({ sheet: { kind: 'name', title: 'Rename preset', value: p.name, action: 'Rename', done: (name) => editMine((list) => list.map((x) => (x.id === p.id ? { ...x, name } : x))) } });
+export function deletePresets(gone: Preset[]) {
+  const ids = new Set(gone.map((p) => p.id)), before = state.mine; editMine((list) => list.filter((p) => !ids.has(p.id)));
+  toast(gone.length === 1 ? `${gone[0].name} deleted` : `${gone.length} presets deleted`, () => editMine((list) => putBack(list, gone, before)));
+}
 
 export async function importPresets(files: File[]) {
+  if (state.busy) return;
   set({ busy: true });
-  const result = await importFiles(files); set({ busy: false });
+  let result: ImportResult; try { result = await importFiles(files); } finally { set({ busy: false }); }
   const added = result.added.map((r) => r.preset);
-  if (added.length) { setMine(merge(state.mine, added)); set({ tab: 'presets', collection: `mine:${added[0].group}` }); }
+  if (added.length) { editMine((list) => merge(list, added)); set({ tab: 'presets', collection: `mine:${added[0].group}` }); }
   set({ sheet: { kind: 'imported', result } });
 }
 export async function exportPresets(list: Preset[], name: string) {
@@ -171,8 +198,8 @@ export function openMenu(items: (MenuItem | false)[], x: number, y: number) { se
 export const canCopy = () => !isUntouched({ ...state.edit });
 
 export async function start() {
-  const [mine, favorites, list] = await Promise.all([loadMine(), loadFavorites(), recents.load()]);
-  set({ mine, favorites, recents: list });
+  const read = async () => { const [mine, favorites, list] = await Promise.all([loadMine(), loadFavorites(), recents.load()]); set({ mine, favorites, recents: list }); };
+  onOtherTab(() => void read()); await read();
 }
 
 if (import.meta.env.DEV) Object.assign(window, { lightly: { picture: () => { const e = getEngine()!, g = state.edit.geo, d = e.picture(shownSettings(), g, 240); return `${cropSize(g, e.w, e.h)}:${d.data.reduce((h, v) => Math.imul(h ^ v, 16777619), 7)}`; } } });

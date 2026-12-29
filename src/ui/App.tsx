@@ -74,7 +74,7 @@ export function App() {
       <input id="photo-file" ref={photoInput} type="file" accept="image/*,.heic,.heif" hidden onChange={(e) => { const f = e.target.files?.[0], r = expected.current; expected.current = undefined; e.target.value = ''; if (f) void openFile(f, r); }} />
       <input id="preset-file" ref={presetInput} type="file" multiple accept={fine ? '.xmp,.lrtemplate,.dng,.zip' : undefined} hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void importPresets(f); }} />
       {dropping && <div className="dropping">Drop a photo or Lightroom presets</div>}
-      <div className={`toast${toast ? ' on' : ''}`} role="status">{toast?.text ?? (busy ? 'Opening…' : '')}</div>
+      <div className={`toast${toast ? ' on' : busy ? ' on wait' : ''}`} role="status">{toast?.text ?? (busy ? 'Opening…' : '')}{toast?.undo && <button onClick={() => { const { undo } = toast; set({ toast: null }); undo!(); }}>Undo</button>}</div>
       <Menu /><Sheets />
     </>
   );

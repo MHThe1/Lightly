@@ -1,15 +1,15 @@
 import type { Edit } from '../model/edit';
-import { keep, load } from './storage';
+import { loadAll, update } from './storage';
 
 /** What is remembered about a photo: the edit and a small preview, never the photo itself. */
-export interface Recent { fingerprint: string; name: string; edit: Edit; preview: Blob; at: number }
-const LIMIT = 100;
+export interface Recent { fingerprint: string; name: string; edit: Edit; /** Follows a moment after the edit. */ preview?: Blob; at: number }
+const LIMIT = 100, key = (fingerprint: string) => `photo:${fingerprint}`;
 
-let list: Recent[] = [];
-const save = async (next: Recent[]) => { list = next; await keep('recents', next); return next; };
+// One record per photo, so saving an edit never rewrites the others.
 export const recents = {
-  load: async () => (list = await load<Recent[]>('recents', [])),
-  put: (r: Recent) => save([r, ...list.filter((x) => x.fingerprint !== r.fingerprint)].slice(0, LIMIT)),
-  remove: (fingerprint: string) => save(list.filter((x) => x.fingerprint !== fingerprint)),
-  find: (fingerprint: string): Edit | null => list.find((x) => x.fingerprint === fingerprint)?.edit ?? null,
+  load: async () => (await loadAll<Recent>('photo:')).sort((a, b) => b.at - a.at).slice(0, LIMIT),
+  put: (r: Recent) => update<Recent>(key(r.fingerprint), (old) => ({ ...r, preview: r.preview ?? old?.preview })),
+  remove: (fingerprint: string) => update(key(fingerprint), () => undefined),
+  /** Adds or replaces a photo in the list, newest first, and says which ones no longer fit. */
+  place: (list: Recent[], r: Recent): [kept: Recent[], dropped: Recent[]] => { const all = [r, ...list.filter((x) => x.fingerprint !== r.fingerprint)].sort((a, b) => b.at - a.at); return [all.slice(0, LIMIT), all.slice(LIMIT)]; },
 };

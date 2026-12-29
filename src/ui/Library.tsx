@@ -23,8 +23,8 @@ export function Library({ onOpen, onReopen }: { onOpen: () => void; onReopen: (r
   );
 }
 function Tile({ recent, open }: { recent: Recent; open: () => void }) {
-  const url = useMemo(() => URL.createObjectURL(recent.preview), [recent.preview]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  const menu = useContextMenu((x, y) => openMenu([{ label: 'Open', run: open }, { label: 'Remove', run: () => void forget(recent) }], x, y));
-  return <button className="tile" onClick={open} {...menu}><img src={url} alt={recent.name} draggable={false} /></button>;
+  const url = useMemo(() => recent.preview && URL.createObjectURL(recent.preview), [recent.preview]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const menu = useContextMenu((x, y) => openMenu([{ label: 'Open', run: open }, { label: 'Remove', run: () => forget(recent) }], x, y));
+  return <button className="tile" onClick={open} {...menu}>{url ? <img src={url} alt={recent.name} draggable={false} /> : recent.name}</button>;
 }

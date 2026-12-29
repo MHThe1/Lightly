@@ -19,17 +19,18 @@ function Dialog({ title, children, onSubmit }: { title: string; children: ReactN
 const SIZES: [string, number | null][] = [['Full', null], ['Large', 2048], ['Social', 1080]];
 function SaveSheet() {
   const photo = useStore((s) => s.photo)!, edit = useStore((s) => s.edit), [size, setSize] = useState<number | null>(null), [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState<{ file: File; saved: Saved } | null>(null), [problem, setProblem] = useState(''), [w, h] = savedSize(photo, edit, size);
+  const [ready, setReady] = useState<{ file: File; saved: Saved } | null>(null), [problem, setProblem] = useState(''), [w, h] = savedSize(photo, edit, size), stop = useRef(new AbortController());
+  useEffect(() => () => stop.current.abort(), []);
   const go = async () => {
-    if (busy) return;
+    const { signal } = stop.current; if (busy) return;
     setBusy(true); setProblem('');
     try {
       let r = ready;
-      if (!r) { const saved = await renderFull(photo, edit, size); r = { saved, file: new File([saved.blob], `${photo.name.replace(/[<>:"/\\|?*]/g, '')} - Lightly.jpg`, { type: 'image/jpeg' }) }; }
-      const how = await deliver([r.file]);
+      if (!r) { const saved = await renderFull(photo, edit, size, signal); r = { saved, file: new File([saved.blob], `${photo.name.replace(/[<>:"/\\|?*]/g, '')} - Lightly.jpg`, { type: 'image/jpeg' }) }; }
+      const how = await deliver([r.file]); if (signal.aborted) return;
       if (how === 'saved') { close(); toast(r.saved.reduced ? `Saved at ${r.saved.width} × ${r.saved.height}, the most this device can handle` : 'Saved'); return; }
       setReady(r);
-    } catch { setProblem('This photo could not be saved. Try a smaller size.'); }
+    } catch { if (signal.aborted) return; setProblem('This photo could not be saved. Try a smaller size.'); }
     setBusy(false);
   };
   return (
