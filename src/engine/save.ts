@@ -59,11 +59,13 @@ export type Delivery = 'saved' | 'cancelled' | 'tap again';
 /** The share sheet on phones, where "Save Image" lives; an ordinary download elsewhere. */
 export async function deliver(files: File[]): Promise<Delivery> {
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) {
+    const tapped = navigator.userActivation?.isActive ?? true;
     try { await navigator.share({ files }); return 'saved'; }
     catch (e) {
       const name = (e as Error).name;
       if (name === 'AbortError') return 'cancelled';
-      if (name === 'NotAllowedError') return 'tap again'; // rendering took longer than a tap stays valid
+      // Rendering can outlast the tap that asked for it. Chrome gives the same error for file types it won't share, like .xmp; those are downloaded.
+      if (name === 'NotAllowedError' && !tapped) return 'tap again';
     }
   }
   for (const f of files) {

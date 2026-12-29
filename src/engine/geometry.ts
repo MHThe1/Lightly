@@ -77,7 +77,7 @@ export function dragCrop(g: Geometry, w: number, h: number, handle: Handle, dx: 
     const west = handle.includes('w'), east = handle.includes('e'), north = handle[0] === 'n', south = handle[0] === 's';
     let nw = clamp(start.w + (east ? mx : west ? -mx : 0), MIN, 2), nh = clamp(start.h + (south ? my : north ? -my : 0), MIN, 2);
     if (shape) {
-      if ((east || west) && (north || south)) { if (nw / shape > nh) nh = nw / shape; else nw = nh * shape; }
+      if ((east || west) && (north || south)) { nw = Math.max(MIN, MIN * shape, (nw + nh * shape) / 2); nh = nw / shape; }
       else if (east || west) nh = nw / shape; else nw = nh * shape;
     }
     return {

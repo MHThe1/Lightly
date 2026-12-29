@@ -47,6 +47,10 @@ test('a square crop stays square when a corner is dragged', () => {
   expect(Math.abs(w - h)).toBeLessThanOrEqual(1);
   expect(w).toBeLessThan(800);
 });
+test('a locked shape follows a corner dragged in any direction', () => {
+  const start = setRatio(freshGeometry(), 1, W, H);
+  for (const [dx, dy] of [[-0.3, 0], [0, -0.3], [-0.2, -0.2]]) expect(cropSize(dragCrop(start, W, H, 'se', dx, dy), W, H)[0]).toBeLessThan(720);
+});
 test('the crop frame cannot leave the photo or collapse', () => {
   const start = { ...freshGeometry(), rect: { x: 0.2, y: 0.2, w: 0.4, h: 0.4 }, angle: 10 };
   for (const handle of ['move', 'n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const) for (const [dx, dy] of [[5, 5], [-5, -5], [0.3, -4]]) {
