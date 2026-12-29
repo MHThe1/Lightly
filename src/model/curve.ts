@@ -69,3 +69,17 @@ export function toneLut(s: Pick<Settings, 'curves' | 'parametric'>): Uint8Array 
   }
   return out;
 }
+
+// Two controls Lightroom doesn't have. The shader uses the same numbers, and export folds them into the curve.
+export const BRIGHTNESS_POWER = 0.85;
+export const FADE = { scale: 0.76, lift: 0.145 };
+
+/** The overall curve with brightness and fade folded in, for apps that only know curves. */
+export function foldIntoCurve(points: Point[], brightness: number, fade: number): Point[] {
+  if (!brightness && !fade) return points;
+  const lut = curveLut(points), power = 2 ** ((-brightness / 100) * BRIGHTNESS_POWER), f = fade / 100;
+  return [0, 32, 64, 96, 128, 160, 192, 224, 255].map((x) => {
+    const y = lut[Math.round(255 * (x / 255) ** power)] / 255;
+    return [x, Math.round(255 * clamp(y + (y * FADE.scale + FADE.lift - y) * f, 0, 1))];
+  });
+}
