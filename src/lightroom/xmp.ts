@@ -26,11 +26,11 @@ export function readXmp(text: string, fileName = 'Imported preset'): ReadResult 
     for (const a of [...d.attributes]) if (a.namespaceURI === CRS) src.values.set(a.localName, a.value);
     for (const el of [...d.children].filter((c) => c.namespaceURI === CRS)) {
       const key = el.localName, items = [...el.getElementsByTagNameNS(RDF, 'li')];
-      if (!el.children.length) { if (!el.attributes.length || el.textContent) src.values.set(key, el.textContent ?? ''); continue; }
-      const kind = el.children[0].localName;
+      if (!el.children.length && ![...el.attributes].some((a) => a.namespaceURI === CRS)) { if (!el.attributes.length || el.textContent) src.values.set(key, el.textContent ?? ''); continue; }
+      const kind = el.children[0]?.localName;
       if (kind === 'Alt') { texts.set(key, (items.find((i) => i.getAttribute('xml:lang') === 'x-default') ?? items[0])?.textContent ?? ''); }
       else if (kind === 'Seq' && items.every((i) => !i.children.length && !i.getAttributeNS(CRS, 'What'))) src.lists.set(key, items.map((i) => i.textContent ?? ''));
-      else src.parts.set(key, el.getAttributeNS(CRS, 'Name') || el.children[0].getAttributeNS(CRS, 'Name') || [...el.getElementsByTagNameNS(CRS, 'Name')][0]?.textContent || '');
+      else src.parts.set(key, el.getAttributeNS(CRS, 'Name') || el.children[0]?.getAttributeNS(CRS, 'Name') || [...el.getElementsByTagNameNS(CRS, 'Name')][0]?.textContent || '');
       if (!OURS.has(key)) src.xml += new XMLSerializer().serializeToString(el);
     }
   }

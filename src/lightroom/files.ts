@@ -18,8 +18,9 @@ function readOne(path: string, bytes: Uint8Array): ReadResult {
   if (/\.lrtemplate$/i.test(file)) return readLrtemplate(new TextDecoder().decode(bytes), title);
   if (/\.dng$/i.test(file)) {
     // the settings sit in a block of text inside the photo; everything else in it is ignored
-    const found = packet(new TextDecoder('latin1').decode(bytes)); if (!found) throw new NotAPreset('No preset inside this photo');
-    return readXmp(new TextDecoder().decode(Uint8Array.from(found, (c) => c.charCodeAt(0))), title);
+    const plain = new TextDecoder('latin1').decode(bytes), found = packet(plain); if (!found) throw new NotAPreset('No preset inside this photo');
+    const from = plain.indexOf(found); // one letter per byte, so positions match
+    return readXmp(new TextDecoder().decode(bytes.subarray(from, from + found.length)), title);
   }
   throw new NotAPreset();
 }
@@ -31,20 +32,22 @@ export async function importFiles(files: File[]): Promise<ImportResult> {
     catch (e) { out.failed.push({ file: baseName(path), reason: e instanceof NotAPreset ? e.message : 'The file could not be read' }); }
   };
   for (const f of files) {
-    const bytes = f.size > MAX_UNPACKED ? null : new Uint8Array(await f.arrayBuffer());
+    let bytes: Uint8Array | null; // a file that lives in the cloud may not be readable
+    try { bytes = f.size > MAX_UNPACKED ? null : new Uint8Array(await f.arrayBuffer()); } catch { out.failed.push({ file: f.name, reason: 'The file could not be read' }); continue; }
     if (!bytes || (!/\.zip$/i.test(f.name) && bytes.length > maxSize(f.name))) { out.failed.push({ file: f.name, reason: 'The file is too large' }); continue; }
     if (!/\.zip$/i.test(f.name)) { attempt(f.name, () => readOne(f.name, bytes)); continue; }
-    let count = 0, total = 0;
+    let count = 0, total = 0; const found = new Set<string>();
     try {
-      const entries = unzipSync(bytes, { filter: (e) => {
+      unzipSync(bytes, { filter: (e) => {
         if (isJunk(e.name)) return false;
         const file = baseName(e.name), refuse = (reason: string) => { out.failed.push({ file, reason }); return false; };
         if (!isPresetFile(e.name) || /\.zip$/i.test(e.name)) return refuse(new NotAPreset().message);
         if (++count > MAX_ENTRIES || e.originalSize > maxSize(e.name) || (total += e.originalSize) > MAX_UNPACKED) return refuse('The file is too large');
-        return true;
+        found.add(e.name); return false;
       } });
-      for (const path in entries) attempt(path, () => readOne(path, entries[path]));
     } catch { out.failed.push({ file: f.name, reason: 'The zip is damaged' }); }
+    // unpacked one at a time, so a damaged file doesn't take the others with it
+    for (const path of found) attempt(path, () => readOne(path, unzipSync(bytes, { filter: (e) => e.name === path })[path]));
   }
   return out;
 }

@@ -115,7 +115,7 @@ export function convert(src: Source, name: string, group: string): ReadResult {
     scalar('brightness', brightness === undefined ? undefined : Math.round((brightness - 50) / 1.5));
     scalar('blacks', blacks === undefined ? undefined : Math.round((5 - blacks) * 2));
     const c = curve('ToneCurve'); if (c) curves.all = c;
-    notShown.push('Made for an old Lightroom version');
+    notShown.push('Made for an old Lightroom version'); used.add('ProcessVersion'); // the converted sliders need the current one
   }
   if (Object.keys(curves).length) part('curves', { ...structuredClone(DEFAULTS.curves), ...curves });
 

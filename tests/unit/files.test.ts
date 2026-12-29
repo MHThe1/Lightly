@@ -61,3 +61,20 @@ test('presets with the same name export to different files, safe on every system
   const names = Object.keys(unzipSync(new Uint8Array(await exportZip(list).arrayBuffer())));
   expect(names).toEqual(['A B/Look.xmp', 'A B/Look 2.xmp', 'A B/look 3.xmp', 'A B/What 1.xmp']);
 });
+test('names in any language survive the trip through a DNG', async () => {
+  for (const name of ['Moody – 01', 'Плёнка', 'Café 🌅', 'Été “chaud”']) {
+    const { added } = await importFiles([file('look.dng', new Uint8Array([...new Uint8Array(50).fill(0x81), ...strToU8(preset(name)), 0, 0]))]);
+    expect(added.map((a) => a.preset.name)).toEqual([name]);
+  }
+});
+test('one corrupt file in a zip does not take the others with it', async () => {
+  const zip = zipSync({ 'A.xmp': strToU8(preset('A')), 'B.xmp': strToU8(preset('B')), 'C.xmp': strToU8(preset('C')) });
+  const name = [...'B.xmp'].map((c) => c.charCodeAt(0)), at = zip.findIndex((_, i) => name.every((c, j) => zip[i + j] === c)); zip.fill(0xff, at + 5, at + 45);
+  const { added, failed } = await importFiles([file('pack.zip', zip)]);
+  expect(added.map((a) => a.preset.name)).toEqual(['A', 'C']); expect(failed.map((f) => f.file)).toEqual(['B.xmp']);
+});
+test('a file the device cannot read is reported', async () => {
+  const gone = file('cloud.xmp', 'x'); gone.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError'));
+  const { added, failed } = await importFiles([gone, file('ok.xmp', preset('Fine'))]);
+  expect(added).toHaveLength(1); expect(failed.map((f) => f.file)).toEqual(['cloud.xmp']);
+});

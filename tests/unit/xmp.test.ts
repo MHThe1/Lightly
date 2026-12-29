@@ -84,3 +84,11 @@ test('damaged numbers are skipped, and wild ones clamped', () => {
   expect(readXmp(xmp({ ...basics, Contrast2012: 'abc', Exposure2012: '99' }, names)).preset.settings).toMatchObject({ exposure: 5 });
   expect(readXmp(xmp({ ...basics, Contrast2012: 'abc' }, names)).preset.settings).not.toHaveProperty('contrast');
 });
+test('an old preset is exported as a current one', () => {
+  const out = writeXmp(readXmp(xmp({ ProcessVersion: '5.7', Exposure: '0.50', FillLight: 20 })).preset);
+  expect(out).toContain('crs:Exposure2012="+0.50"'); expect(out).not.toContain('ProcessVersion="5.7"');
+});
+test('a profile written in the short form is reported and kept', () => {
+  const r = readXmp(xmp({ Contrast2012: 5 }, '<crs:Look crs:Name="Artistic 02" crs:Amount="1"/>'));
+  expect(r.notShown).toContain('Adobe profile'); expect(writeXmp(r.preset)).toContain('Artistic 02');
+});
