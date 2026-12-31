@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Recent } from '../photo/recents';
 import { AdjustPanel } from './AdjustPanel';
 import { CropPanel } from './CropPanel';
@@ -11,6 +11,7 @@ import { Sheets } from './Sheets';
 import { Stage } from './Stage';
 import { canCopy, copyEdits, getState, importPresets, openFile, openMenu, pasteEdits, redo, reopen, resetAll, saveAsPreset, set, showLibrary, takeFiles, undo, useStore, type Tab } from './store';
 
+const VideoMaker = lazy(() => import('../video/VideoMaker'));
 const TABS: [Tab, string][] = [['presets', 'Presets'], ['adjust', 'Adjust'], ['crop', 'Crop']];
 
 function Header({ onOpen, onImport }: { onOpen: () => void; onImport: () => void }) {
@@ -69,11 +70,11 @@ export function App() {
   return (
     <>
       {view === 'editor' ? <main className="editor"><Header onOpen={() => openPhoto()} onImport={openPresets} /><Stage /><Tabs onImport={openPresets} /></main>
-        : <Library onOpen={() => openPhoto()} onReopen={(r) => reopen(r, () => openPhoto(r))} />}
+        : view === 'video' ? <Suspense><VideoMaker /></Suspense> : <Library onOpen={() => openPhoto()} onReopen={(r) => reopen(r, () => openPhoto(r))} />}
       {/* phones hide files whose type they don't know, so the filter is only used on computers */}
       <input id="photo-file" ref={photoInput} type="file" accept="image/*,.heic,.heif" hidden onChange={(e) => { const f = e.target.files?.[0], r = expected.current; expected.current = undefined; e.target.value = ''; if (f) void openFile(f, r); }} />
       <input id="preset-file" ref={presetInput} type="file" multiple accept={fine ? '.xmp,.lrtemplate,.dng,.zip' : undefined} hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void importPresets(f); }} />
-      {dropping && <div className="dropping">Drop a photo or Lightroom presets</div>}
+      {dropping && <div className="dropping">{view === 'video' ? 'Drop photos or a song' : 'Drop a photo or Lightroom presets'}</div>}
       <div className={`toast${toast ? ' on' : busy ? ' on wait' : ''}`} role="status">{toast?.text ?? (busy ? 'Opening…' : '')}{toast?.undo && <button onClick={() => { const { undo } = toast; set({ toast: null }); undo!(); }}>Undo</button>}</div>
       <Menu /><Sheets />
     </>

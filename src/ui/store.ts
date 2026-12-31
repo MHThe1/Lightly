@@ -20,7 +20,7 @@ export type Sheet = { kind: 'save' } | { kind: 'name'; title: string; value: str
 export interface MenuItem { label: string; run: () => void; disabled?: boolean }
 
 interface State {
-  view: 'library' | 'editor'; tab: Tab;
+  view: 'library' | 'editor' | 'video'; tab: Tab;
   photo: Photo | null; edit: Edit; canUndo: boolean; canRedo: boolean;
   /** A look being hovered, not chosen. */
   preview: Preset | null;
@@ -188,8 +188,11 @@ export async function exportPresets(list: Preset[], name: string) {
   if ((await deliver(files)) === 'saved') toast(ready.length === 1 ? 'Preset exported' : `${ready.length} presets exported`);
 }
 
+/** The video screen takes dropped files itself while it is open. */
+export const takers: { files: ((files: File[]) => void) | null } = { files: null };
 /** Photos and presets can be dropped or chosen together. */
 export async function takeFiles(files: File[]) {
+  if (takers.files) return takers.files(files);
   const presets = files.filter((f) => isPresetFile(f.name)), photo = files.find((f) => !isPresetFile(f.name));
   if (presets.length) await importPresets(presets);
   if (photo) await openFile(photo);

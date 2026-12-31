@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import type { Recent } from '../photo/recents';
 import { useContextMenu } from './hooks';
-import { forget, openFile, openMenu, useStore } from './store';
+import { forget, openFile, openMenu, set, useStore } from './store';
+
+const makeVideo = () => set({ view: 'video' });
 
 export function Library({ onOpen, onReopen }: { onOpen: () => void; onReopen: (r: Recent) => void }) {
   const list = useStore((s) => s.recents);
@@ -12,11 +14,12 @@ export function Library({ onOpen, onReopen }: { onOpen: () => void; onReopen: (r
       <p>Make any photo look brilliant. Your photos never leave this device.</p>
       <button className="primary big" onClick={onOpen}>Open photo</button>
       <button className="quiet" onClick={() => void sample()}>Try a sample</button>
+      <button className="quiet" onClick={makeVideo}>Make a video</button>
     </main>
   );
   return (
     <main className="library">
-      <header><h1>Library</h1><button className="primary" onClick={onOpen}>Open photo</button></header>
+      <header><h1>Library</h1><button className="pill" onClick={makeVideo}>Make a video</button><button className="primary" onClick={onOpen}>Open photo</button></header>
       <div className="grid">{list.map((r) => <Tile key={r.fingerprint} recent={r} open={() => onReopen(r)} />)}</div>
       <p className="note">Lightly keeps your edits and a small preview. The photos themselves stay where they are.</p>
     </main>

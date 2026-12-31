@@ -8,7 +8,7 @@ import vercel from './vercel.json';
 const offline = (): Plugin => ({
   name: 'offline', apply: 'build', enforce: 'post',
   generateBundle(_, bundle) {
-    const onDemand = /heic|sample|-(cyrillic|greek|vietnamese|latin-ext|extra)/i;
+    const onDemand = /heic|aac-encoder|sample|onnx|ort-|cutter|-(cyrillic|greek|vietnamese|latin-ext|extra)/i;
     const files = ['/', ...[...Object.keys(bundle), ...readdirSync('public')].filter((f) => f !== 'index.html' && !onDemand.test(f)).map((f) => `/${f}`)];
     const hash = createHash('sha256').update(JSON.stringify(files)); for (const f of readdirSync('public')) hash.update(readFileSync(`public/${f}`));
     hash.update(readFileSync('index.html'));
@@ -19,8 +19,8 @@ const offline = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), offline()],
-  optimizeDeps: { include: ['react', 'react-dom/client', 'react/jsx-dev-runtime', 'heic-to/csp', 'fflate', 'idb-keyval'] },
-  build: { target: 'es2022' },
+  optimizeDeps: { include: ['react', 'react-dom/client', 'react/jsx-dev-runtime', 'heic-to/csp', 'fflate', 'idb-keyval', 'mediabunny', '@mediabunny/aac-encoder', 'onnxruntime-web/wasm'] },
+  worker: { format: 'es' }, build: { target: 'es2022' },
   // the local preview sends the live site's headers, so the tests notice when the policy blocks something
   preview: { headers: Object.fromEntries(vercel.headers[0].headers.map((h) => [h.key, h.value])) },
 });

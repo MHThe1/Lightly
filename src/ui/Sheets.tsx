@@ -5,12 +5,12 @@ import { set, toast, useStore, type Sheet } from './store';
 
 const close = () => set({ sheet: null });
 
-function Dialog({ title, children, onSubmit }: { title: string; children: ReactNode; onSubmit: () => void }) {
+export function Dialog({ title, children, onSubmit, onClose = close }: { title: string; children: ReactNode; onSubmit: () => void; onClose?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   const submit = (e: FormEvent) => { e.preventDefault(); onSubmit(); };
   return (
-    <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }}>
+    <dialog ref={ref} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <form onSubmit={submit}><h2>{title}</h2>{children}</form>
     </dialog>
   );
