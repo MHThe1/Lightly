@@ -3,7 +3,7 @@
 A minimal photo editor for the web. Open a photo, pick a look, fine-tune it, save. It works on phones and computers, and offline once it has been opened.
 
 - **Private.** Photos are edited on your device and never uploaded. Lightly keeps only your edits, your presets and small previews.
-- **80 presets** in eight collections, each with a strength slider.
+- **100 presets** in ten collections, each with a strength slider.
 - **Light, curve, color, mixer, grading, effects, detail and crop.**
 - **Lightroom presets, both ways.** Imports `.xmp`, `.lrtemplate`, `.dng` and `.zip`; exports `.xmp`.
 

@@ -34,8 +34,8 @@ test('contact sheet', async ({ page }) => {
   test.skip(!process.env.SHEET, 'set SHEET=1 to draw it');
   await ready(page);
   const png = await page.evaluate(async (urls) => {
-    const { COLLECTIONS, show, render } = window.k, W = 150, H = 100, pick = [[0, 5], [3, 4], [2, 1], [3, 5], [2, 1], [0, 3], [4, 0], [2, 4]];
-    const sheet = document.createElement('canvas'); sheet.width = W * 11; sheet.height = (H + 14) * 16;
+    const { COLLECTIONS, show, render } = window.k, W = 150, H = 100, pick = [[0, 5], [1, 4], [0, 3], [3, 4], [2, 1], [3, 5], [2, 1], [0, 3], [4, 0], [2, 4]];
+    const sheet = document.createElement('canvas'); sheet.width = W * 11; sheet.height = (H + 14) * 20;
     const x = sheet.getContext('2d')!; x.fillStyle = '#111'; x.fillRect(0, 0, sheet.width, sheet.height); x.font = '11px sans-serif';
     for (const [n, u] of urls.entries()) { await show(u); for (const [ci, c] of COLLECTIONS.entries()) { const row = pick[ci].indexOf(n), y = (ci * 2 + row) * (H + 14); if (row < 0) continue;
       [null, ...c.presets].forEach((p: any, i) => { x.putImageData(render(p, W - 3, H), i * W, y); x.fillStyle = '#ddd'; x.fillText(p?.name ?? 'Original', i * W + 3, y + H + 11); }); } }
