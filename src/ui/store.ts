@@ -101,16 +101,17 @@ function remember() {
   record({ fingerprint: photo.fingerprint, name: photo.name, edit, preview: state.recents.find((r) => r.fingerprint === photo.fingerprint)?.preview, at: Date.now() });
   clearTimeout(timer); timer = setTimeout(takePreview, 900);
 }
-async function takePreview() {
+/** Encoded on the spot: `toBlob` answers later, and a page that closes in between would lose the preview. */
+function takePreview() {
   clearTimeout(timer);
   const { photo, edit } = state, e = getEngine(); if (!photo || !e || pictured === edit) return;
   const pic = e.picture(resolve(edit), edit.geo, 640); if (!e.healthy()) return;
   pictured = edit;
   const c = document.createElement('canvas'); c.width = pic.width; c.height = pic.height; c.getContext('2d', { colorSpace: pic.colorSpace })!.putImageData(pic, 0, 0);
-  const preview = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.82)), now = state.recents.find((r) => r.fingerprint === photo.fingerprint);
-  if (preview && now) record({ ...now, preview });
+  const jpeg = atob(c.toDataURL('image/jpeg', 0.82).split(',')[1]), now = state.recents.find((r) => r.fingerprint === photo.fingerprint);
+  if (jpeg && now) record({ ...now, preview: new Blob([Uint8Array.from(jpeg, (ch) => ch.charCodeAt(0))], { type: 'image/jpeg' }) });
 }
-addEventListener('visibilitychange', () => { if (document.hidden) void takePreview(); });
+addEventListener('visibilitychange', () => { if (document.hidden) takePreview(); });
 
 export async function openFile(file: File, expected?: Recent): Promise<void> {
   if (state.busy) return;
@@ -119,7 +120,7 @@ export async function openFile(file: File, expected?: Recent): Promise<void> {
     const photo = await decode(file);
     if (expected && photo.fingerprint !== expected.fingerprint) { photo.bitmap.close(); toast(`That is a different photo. Choose “${expected.name}”.`); return; }
     const e = getEngine(); if (!e) return;
-    if (pictured !== state.edit) void takePreview();
+    if (pictured !== state.edit) takePreview();
     const small = scaled(photo, Math.min(e.maxTexture, matchMedia('(pointer: coarse)').matches ? 3072 : 4096)); e.setImage(small, photo.wide, small.width / photo.width);
     state.photo?.bitmap.close(); session.set(photo.fingerprint, file);
     const edit = state.recents.find((r) => r.fingerprint === photo.fingerprint)?.edit ?? fresh();
@@ -133,7 +134,7 @@ export function reopen(r: Recent, ask: () => void) {
   if (state.photo?.fingerprint === r.fingerprint) return set({ view: 'editor' });
   const file = session.get(r.fingerprint); if (file) void openFile(file); else ask();
 }
-export function showLibrary() { set({ view: 'library', preview: null }); void takePreview(); }
+export function showLibrary() { set({ view: 'library', preview: null }); takePreview(); }
 export function forget(r: Recent) {
   if (state.photo?.fingerprint === r.fingerprint) { clearTimeout(timer); state.photo.bitmap.close(); set({ photo: null, edit: fresh() }); }
   set({ recents: state.recents.filter((x) => x.fingerprint !== r.fingerprint) }); void recents.remove(r.fingerprint);
